@@ -16,12 +16,60 @@ const translations = {
 
 export const useConsultation = () => useContext(ConsultationContext);
 
+// --- localStorage helpers ---
+const STORAGE_KEYS = {
+  PATIENT: 'mk_patient',
+  LANGUAGE: 'mk_language',
+  SUMMARY: 'mk_summary',
+};
+
+const readStorage = (key, fallback = null) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeStorage = (key, value) => {
+  try {
+    if (value === null || value === undefined) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // storage quota exceeded or private mode — silently ignore
+  }
+};
+
 export const ConsultationProvider = ({ children }) => {
-  const [patient, setPatient] = useState(null);
+  // Rehydrate patient, language and summary from localStorage on first load
+  const [patient, setPatientState] = useState(() => readStorage(STORAGE_KEYS.PATIENT, null));
   const [session, setSession] = useState(null);
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguageState] = useState(() => readStorage(STORAGE_KEYS.LANGUAGE, 'English'));
   const [consent, setConsent] = useState(false);
-  const [summary, setSummary] = useState(null);
+  const [summary, setSummaryState] = useState(() => readStorage(STORAGE_KEYS.SUMMARY, null));
+
+  // Wrap setPatient so it always syncs to localStorage
+  const setPatient = (value) => {
+    writeStorage(STORAGE_KEYS.PATIENT, value);
+    setPatientState(value);
+  };
+
+  // Wrap setLanguage so it always syncs to localStorage
+  const setLanguage = (value) => {
+    writeStorage(STORAGE_KEYS.LANGUAGE, value);
+    setLanguageState(value);
+  };
+
+  // Wrap setSummary so it always syncs to localStorage
+  const setSummary = (value) => {
+    writeStorage(STORAGE_KEYS.SUMMARY, value);
+    setSummaryState(value);
+  };
+
   const t = (key) => translations[language]?.[key] || key;
 
   const value = {

@@ -1,23 +1,52 @@
-const { GoogleGenAI } = require('@google/genai');
+const { GoogleGenAI } = require("@google/genai");
 
 class GeminiProvider {
   constructor() {
     this.apiKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
-    this.ai = new GoogleGenAI({ apiKey: this.apiKey });
-    this.modelsToTry = ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash'];
+    this.ai = this.apiKey ? new GoogleGenAI({ apiKey: this.apiKey }) : null;
+    this.modelsToTry = [
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+    ];
   }
 
-  async _generateContentWithFallback(params) {
+  _getJsonConfig(maxOutputTokens = 300, temperature = 0.2) {
+    return {
+      temperature,
+      topP: 0.8,
+      topK: 20,
+      maxOutputTokens,
+      responseMimeType: "application/json",
+      systemInstruction: [
+        "You are a compact clinical intake assistant for a hackathon MVP.",
+        "Return valid JSON only, with no markdown fences or extra commentary.",
+        "Never invent symptoms, medications, diagnoses, or values not present in the input.",
+        "Keep responses compact, medically conservative, and easy for low-literacy users.",
+        "When unsure, use brief phrases like 'requires verification' or 'not reported'.",
+      ].join(" "),
+    };
+  }
+
+  async _generateContentWithFallback(params, fallbackMaxTokens = 300) {
     let lastError = null;
     for (const modelName of this.modelsToTry) {
       try {
         const response = await this.ai.models.generateContent({
           ...params,
-          model: modelName
+          model: modelName,
+          config: {
+            ...(params.config || {}),
+            maxOutputTokens:
+              params.config?.maxOutputTokens || fallbackMaxTokens,
+          },
         });
         return response;
       } catch (err) {
-        console.warn(`Model ${modelName} call failed, trying next model:`, err.message);
+        console.warn(
+          `Model ${modelName} call failed, trying next model:`,
+          err.message,
+        );
         lastError = err;
       }
     }
@@ -26,8 +55,11 @@ class GeminiProvider {
 
   _parseJson(response) {
     const text = response.text?.trim();
-    if (!text) throw new Error('AI returned an empty response.');
-    const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    if (!text) throw new Error("AI returned an empty response.");
+    const cleaned = text
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
     try {
       return JSON.parse(cleaned);
     } catch (error) {
@@ -36,87 +68,163 @@ class GeminiProvider {
   }
 
   async extractHistory(transcript, currentHistory) {
-    const prompt = `
-      You are a clinical history extractor. 
-      Current history: ${JSON.stringify(currentHistory)}
-      Patient said: "${transcript}"
-      Update the current history with new facts. Do not invent. Output JSON only.
-      Format: { "chiefComplaint": "", "duration": "", "associatedSymptoms": [], ... }
-    `;
+    const prompt = [
+      "Merge the patient’s latest statement into the current clinical history.",
+      `Current history: ${JSON.stringify(currentHistory || {})}`,
+      `New spoken text: "${String(transcript || "")
+        .replace(/\s+/g, " ")
+        .slice(0, 1200)}"`,
+      "Rules: merge only supported facts; preserve prior values; do not invent; do not add diagnoses.",
+      "Return JSON with only clinically relevant fields: chiefComplaint, duration, onset, location, character, severity, associatedSymptoms, aggravatingFactors, relievingFactors, pastMedicalHistory, currentMedications, allergies, familyHistory.",
+    ].join("\n");
+
     const response = await this._generateContentWithFallback({
       contents: prompt,
-      config: { responseMimeType: 'application/json' }
+      config: this._getJsonConfig(320),
     });
     return this._parseJson(response);
   }
 
-  async generateNextQuestion(currentHistory, language = 'English') {
-    const prompt = `
-      You are an adaptive clinical question generator.
-      Current history: ${JSON.stringify(currentHistory)}
-      Ask the question and options in ${language === 'Hindi' ? 'Hindi (Devanagari)' : 'English'}.
-      Based on this, what is the SINGLE next most important clinical question to ask?
-      If several symptoms or answers can apply, use type "multi_options". The user must be able to select more than one option.
-      Output JSON only:
-      {
-        "question": "The question text",
-        "type": "text" | "options" | "scale",
-        "options": ["opt1", "opt2"]
-      }
-    `;
+  async generateNextQuestion(
+    currentHistory,
+    language = "English",
+    missingFields = [],
+    askedQuestions = [],
+    lastQuestion = "",
+  ) {
+    const langStr = language === "Hindi" ? "Hindi" : "English";
+    const askedTargets = new Set(
+      (askedQuestions || [])
+        .map((item) => String(item?.targetField || "").trim())
+        .filter(Boolean),
+    );
+    const remainingTargets = (missingFields || []).filter(
+      (field) => !askedTargets.has(field),
+    );
+    const priority =
+      remainingTargets.length > 0
+        ? remainingTargets.join(", ")
+        : (missingFields || []).slice(0, 3).join(", ") ||
+          "the most important missing clinical fact";
+    const previousQuestions = (askedQuestions || [])
+      .map((item) => (item?.question || "").trim())
+      .filter(Boolean)
+      .slice(-6);
+
+    const questionPrompt = [
+      "Ask exactly one next clinical question.",
+      "Never repeat a target field or a near-identical question already asked.",
+      `Previous questions: ${JSON.stringify(previousQuestions)}`,
+      `Last asked question: ${lastQuestion || "none"}`,
+      `Current history: ${JSON.stringify(currentHistory || {})}`,
+      `Priority targets: ${priority}`,
+      `Language: ${langStr}`,
+      "Rules: choose the highest-value missing field only; keep wording short and easy to understand; prefer options or scale when relevant; avoid already-known facts; use at most 4 options; if the top target is already exhausted, pivot to the next remaining unanswered field.",
+      "Output JSON only with keys: question, type, options, targetField.",
+      "Allowed type values: text, options, scale, multi_options.",
+    ].join("\n");
+
     const response = await this._generateContentWithFallback({
-      contents: prompt,
-      config: { responseMimeType: 'application/json' }
+      contents: questionPrompt,
+      config: this._getJsonConfig(180),
     });
-    return this._parseJson(response);
+
+    const parsed = this._parseJson(response);
+    const normalizedSeen = new Set(
+      previousQuestions.map((q) =>
+        q
+          .toLowerCase()
+          .replace(/[^a-z0-9\u0900-\u097F]+/g, " ")
+          .trim(),
+      ),
+    );
+    const normalizedQuestion = String(parsed.question || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\u0900-\u097F]+/g, " ")
+      .trim();
+
+    if (parsed.targetField && askedTargets.has(parsed.targetField)) {
+      parsed.targetField = remainingTargets[0] || parsed.targetField;
+    }
+
+    if (normalizedQuestion && normalizedSeen.has(normalizedQuestion)) {
+      parsed.question = `What is the most important detail about ${parsed.targetField || remainingTargets[0] || "your symptoms"}?`;
+    }
+
+    if (!parsed.targetField && remainingTargets[0]) {
+      parsed.targetField = remainingTargets[0];
+    }
+
+    return parsed;
   }
 
   async extractDocument(textOrFile) {
     const isFile = textOrFile && textOrFile.buffer;
-    const prompt = `
-      Extract medical entities from this medical report. Do not invent values.
-      Output JSON only: { documentType, diagnoses: [], medications: [{name, dose, frequency}], labResults: [{test, value, unit, referenceRange}], procedures: [], confidence: {} }
-    `;
+    const prompt = [
+      "Extract only useful medical entities from the provided report.",
+      "Return compact JSON only.",
+      "Schema: { documentType, diagnoses, medications, labResults, procedures, confidence }",
+      "Keep values brief; do not invent missing findings.",
+    ].join("\n");
+
     const response = await this._generateContentWithFallback({
-      contents: isFile ? [prompt, { inlineData: { mimeType: textOrFile.mimeType, data: textOrFile.buffer.toString('base64') } }] : `${prompt}\nReport text: ${String(textOrFile).substring(0, 2000)}`,
-      config: { responseMimeType: 'application/json' }
+      contents: isFile
+        ? [
+            prompt,
+            {
+              inlineData: {
+                mimeType: textOrFile.mimeType,
+                data: textOrFile.buffer.toString("base64"),
+              },
+            },
+          ]
+        : `${prompt}\nReport text: ${String(textOrFile).slice(0, 2000)}`,
+      config: this._getJsonConfig(280),
     });
     return this._parseJson(response);
   }
 
-  async generateSummary(history, documents, redFlags, language = 'English') {
-    const prompt = `
-      Generate a clinical summary draft. 
-      History: ${JSON.stringify(history)}
-      Documents: ${JSON.stringify(documents)}
-      Red Flags: ${JSON.stringify(redFlags)}
-      Write the summary values in ${language === 'Hindi' ? 'Hindi (Devanagari)' : 'English'}.
-      Output JSON only with keys: chiefComplaint, historyOfPresentIllness, pastMedicalHistory, medications, previousInvestigations, potentialRedFlags.
-    `;
+  async generateSummary(history, documents, redFlags, language = "English") {
+    const langStr = language === "Hindi" ? "Hindi" : "English";
+    const prompt = [
+      "Create a concise evidence-linked summary draft for a clinician.",
+      `Language: ${langStr}`,
+      `Clinical history: ${JSON.stringify(history || {})}`,
+      `Documents: ${JSON.stringify(documents || [])}`,
+      `Red flags: ${JSON.stringify(redFlags || [])}`,
+      "Rules: use only input facts; no invented diagnoses; every field must be { value, source }; if unknown, set value to 'Not reported' and source to 'Not reported'.",
+      "Return JSON only with these keys: chiefComplaint, historyOfPresentIllness, pastMedicalHistory, currentMedications, allergies, familyHistory, previousInvestigations, potentialRedFlags.",
+    ].join("\n");
+
     const response = await this._generateContentWithFallback({
       contents: prompt,
-      config: { responseMimeType: 'application/json' }
+      config: this._getJsonConfig(500),
     });
     return this._parseJson(response);
   }
 
   async transcribeAudio(audioBuffer, mimeType) {
-    const cleanMimeType = (mimeType || 'audio/webm').split(';')[0];
-    const base64Audio = audioBuffer.toString('base64');
-    const response = await this._generateContentWithFallback({
-      contents: [
-        "Listen to this patient audio recording and transcribe the patient's spoken medical symptoms accurately. Return ONLY the transcribed text string.",
-        {
-          inlineData: {
-            mimeType: cleanMimeType,
-            data: base64Audio
-          }
-        }
-      ]
-    });
+    const cleanMimeType = (mimeType || "audio/webm").split(";")[0];
+    const base64Audio = audioBuffer.toString("base64");
+    const response = await this._generateContentWithFallback(
+      {
+        contents: [
+          "Transcribe only the patient’s spoken symptoms accurately. Return plain text only.",
+          {
+            inlineData: {
+              mimeType: cleanMimeType,
+              data: base64Audio,
+            },
+          },
+        ],
+        config: this._getJsonConfig(180),
+      },
+      180,
+    );
+
     const transcript = response.text?.trim();
     if (!transcript) {
-      throw new Error('AI returned an empty transcription.');
+      throw new Error("AI returned an empty transcription.");
     }
     return transcript;
   }

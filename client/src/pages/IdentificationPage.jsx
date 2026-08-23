@@ -27,7 +27,9 @@ const IdentificationPage = () => {
           age: 35,
           gender: 'Not Specified'
         });
-        patient = res.data.data;
+        const { token, ...patientData } = res.data.data;
+        if (token) localStorage.setItem('mk_token', token);
+        patient = patientData;
       }
       setDemoPatient(patient);
       setPatient(patient);
