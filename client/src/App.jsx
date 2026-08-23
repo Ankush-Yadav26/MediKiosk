@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ConsultationProvider } from './context/ConsultationContext';
 
 // Layouts
@@ -20,11 +20,18 @@ import DonePage from './pages/DonePage';
 import PatientDashboard from './pages/PatientDashboard';
 
 // Doctor Pages
+import DoctorLoginPage from './pages/DoctorLoginPage';
 import DoctorDashboard from './pages/DoctorDashboard';
 import PatientDetailPage from './pages/PatientDetailPage';
 
 // Demo
 import DemoPage from './pages/DemoPage';
+
+/** Route guard — redirects unauthenticated doctor to login */
+const DoctorProtectedRoute = ({ children }) => {
+  const token = localStorage.getItem('mk_doctor_token');
+  return token ? children : <Navigate to="/doctor/login" replace />;
+};
 
 function App() {
   return (
@@ -47,8 +54,22 @@ function App() {
             <Route path="/demo" element={<DemoPage />} />
           </Route>
 
-          {/* Doctor Flow */}
-          <Route path="/doctor" element={<DoctorLayout />}>
+          {/* Doctor Login — standalone, centered full-screen */}
+          <Route path="/doctor/login" element={
+            <div className="min-h-screen h-screen overflow-hidden flex items-center justify-center px-5 bg-[#f8fafc]">
+              <DoctorLoginPage />
+            </div>
+          } />
+
+          {/* Doctor Dashboard — protected */}
+          <Route
+            path="/doctor"
+            element={
+              <DoctorProtectedRoute>
+                <DoctorLayout />
+              </DoctorProtectedRoute>
+            }
+          >
             <Route index element={<DoctorDashboard />} />
             <Route path="patient/:id" element={<PatientDetailPage />} />
           </Route>

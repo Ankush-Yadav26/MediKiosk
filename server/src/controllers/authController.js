@@ -5,6 +5,7 @@ const Patient = require('../models/Patient');
 const Document = require('../models/Document');
 const DocumentExtraction = require('../models/DocumentExtraction');
 const aiProvider = require('../services/ai/AIProvider');
+const { signPatientToken, signDoctorToken } = require('../middleware/auth');
 
 const hashPassword = (password, salt = crypto.randomBytes(16).toString('hex')) => {
   const passwordHash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -83,7 +84,8 @@ exports.signup = async (req, res, next) => {
       }
     }
 
-    res.status(201).json({ success: true, data: { patientId: patient.patientId, name: patient.name, email: patient.email, age: patient.age, gender: patient.gender, address: patient.address, contactNumber: patient.contactNumber, abhaId: patient.abhaId, medicalHistory: patient.medicalHistory } });
+    const token = signPatientToken(patient.patientId);
+    res.status(201).json({ success: true, data: { patientId: patient.patientId, name: patient.name, email: patient.email, age: patient.age, gender: patient.gender, address: patient.address, contactNumber: patient.contactNumber, abhaId: patient.abhaId, medicalHistory: patient.medicalHistory, token } });
   } catch (err) {
     next(err);
   }
@@ -105,7 +107,39 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Incorrect MediKiosk ID, email, or password' });
     }
 
-    res.status(200).json({ success: true, data: { patientId: patient.patientId, name: patient.name, email: patient.email, age: patient.age, gender: patient.gender, address: patient.address, contactNumber: patient.contactNumber, abhaId: patient.abhaId, medicalHistory: patient.medicalHistory } });
+    const token = signPatientToken(patient.patientId);
+    res.status(200).json({ success: true, data: { patientId: patient.patientId, name: patient.name, email: patient.email, age: patient.age, gender: patient.gender, address: patient.address, contactNumber: patient.contactNumber, abhaId: patient.abhaId, medicalHistory: patient.medicalHistory, token } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Doctor login using env-configured credentials.
+ * Returns a short-lived doctor JWT (8h).
+ */
+exports.doctorLogin = async (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: 'Email and password are required.' });
+    }
+
+    const doctorEmail = process.env.DOCTOR_EMAIL || 'doctor@medikiosk.demo';
+    const doctorPassword = process.env.DOCTOR_PASSWORD || 'Doctor@1234';
+
+    const emailMatch = email.trim().toLowerCase() === doctorEmail.toLowerCase();
+    const passwordMatch = password === doctorPassword;
+
+    if (!emailMatch || !passwordMatch) {
+      return res.status(401).json({ success: false, message: 'Invalid doctor credentials.' });
+    }
+
+    const token = signDoctorToken(doctorEmail);
+    res.status(200).json({
+      success: true,
+      data: { token, role: 'doctor', email: doctorEmail, name: process.env.DOCTOR_NAME || 'Dr. Demo' }
+    });
   } catch (err) {
     next(err);
   }
