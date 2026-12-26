@@ -28,10 +28,26 @@ images/   Project image assets
 
 ## Requirements
 
-- Node.js 18 or newer
+- Node.js 20.19+ or 22.12+
 - MongoDB, local or MongoDB Atlas
 - Groq API key for adaptive questions, summaries, and transcription
 - Optional LiveKit credentials for LiveKit features
+
+## Quick Start
+
+1. Clone the repository and enter the project folder:
+   ```powershell
+   git clone https://github.com/Ankush-Yadav26/MediKiosk.git
+   cd MediKiosk
+   ```
+2. Install dependencies and create your local environment file:
+   ```powershell
+   npm run install:all
+   Copy-Item .env.example .env
+   ```
+3. In `.env`, set `MONGODB_URI` and `GROQ_API_KEY`. Start MongoDB.
+4. Start the app with `npm run dev`, then open `http://localhost:5173`.
+5. Sign up or continue as a guest/demo patient, accept consent, enter symptoms, answer follow-up questions, and review the summary. Allow microphone access for voice input.
 
 ## Installation
 
