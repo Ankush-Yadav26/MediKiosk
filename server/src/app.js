@@ -27,6 +27,13 @@ app.use('/api/documents', require('./routes/documentRoutes'));
 app.use('/api/doctor', require('./routes/doctorRoutes'));
 app.use('/api/livekit', require('./routes/livekitRoutes'));
 
+// Serve the built client (present after `npm run build`); unknown page paths load the SPA
+const clientDist = path.join(__dirname, '../../client/dist');
+app.use(express.static(clientDist));
+app.get(/^\/(?!api\/|uploads\/).*/, (req, res, next) => {
+  res.sendFile(path.join(clientDist, 'index.html'), (err) => err && next());
+});
+
 // Global Error Handler
 app.use((err, req, res, next) => {
   console.error(err.stack);

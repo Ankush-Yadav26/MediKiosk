@@ -4,6 +4,9 @@ const multer = require('multer');
 const path = require('path');
 const { uploadDocument, processDocument, getPatientDocuments } = require('../controllers/documentController');
 
+// uploads/ is gitignored, so a fresh deploy has to create it
+require('fs').mkdirSync('uploads', { recursive: true });
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     // Basic root level uploads folder for MVP
