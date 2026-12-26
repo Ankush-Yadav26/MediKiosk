@@ -28,6 +28,17 @@ class GeminiProvider {
     };
   }
 
+  _getTextConfig(maxOutputTokens = 300, temperature = 0.2) {
+    return {
+      temperature,
+      topP: 0.8,
+      topK: 20,
+      maxOutputTokens,
+      systemInstruction:
+        "You are a clinical transcription assistant. Transcribe only the patient's spoken words accurately. Return plain text only, with no JSON, markdown, labels, or commentary.",
+    };
+  }
+
   async _generateContentWithFallback(params, fallbackMaxTokens = 300) {
     let lastError = null;
     for (const modelName of this.modelsToTry) {
@@ -48,6 +59,7 @@ class GeminiProvider {
           err.message,
         );
         lastError = err;
+        if (err.message?.includes('429') || err.status === 429) break;
       }
     }
     throw lastError;
@@ -63,8 +75,36 @@ class GeminiProvider {
     try {
       return JSON.parse(cleaned);
     } catch (error) {
+      const start = cleaned.search(/[\[{]/);
+      if (start >= 0) {
+        const candidates = [cleaned.slice(start)];
+        const objectEnd = cleaned.lastIndexOf("}");
+        const arrayEnd = cleaned.lastIndexOf("]");
+        if (objectEnd >= start) candidates.push(cleaned.slice(start, objectEnd + 1));
+        if (arrayEnd >= start) candidates.push(cleaned.slice(start, arrayEnd + 1));
+        for (const candidate of candidates) {
+          try {
+            return JSON.parse(candidate.trim());
+          } catch {
+            // Try the next possible JSON boundary.
+          }
+        }
+      }
       throw new Error(`AI returned invalid JSON: ${error.message}`);
     }
+  }
+
+  _fallbackQuestion(field, language) {
+    const hindi = language === "Hindi";
+    const questions = {
+      duration: hindi ? "यह समस्या कितने समय से हो रही है?" : "How long have you had these symptoms?",
+      severity: hindi ? "तकलीफ 1 से 10 में कितनी तेज है?" : "How severe are your symptoms on a scale of 1 to 10?",
+      onset: hindi ? "लक्षण अचानक शुरू हुए या धीरे-धीरे?" : "Did the symptoms start suddenly or gradually?",
+      location: hindi ? "लक्षण शरीर में कहां महसूस हो रहे हैं?" : "Where exactly do you feel the symptom?",
+      character: hindi ? "यह लक्षण कैसा महसूस होता है?" : "How would you describe the symptom?",
+      associatedSymptoms: hindi ? "क्या कोई अन्य लक्षण भी हैं?" : "Are there any other symptoms?",
+    };
+    return questions[field] || (hindi ? "लक्षण के बारे में सबसे महत्वपूर्ण जानकारी क्या है?" : "What is the most important detail about your symptoms?");
   }
 
   async extractHistory(transcript, currentHistory) {
@@ -145,10 +185,11 @@ class GeminiProvider {
 
     if (parsed.targetField && askedTargets.has(parsed.targetField)) {
       parsed.targetField = remainingTargets[0] || parsed.targetField;
+      parsed.question = this._fallbackQuestion(parsed.targetField, language);
     }
 
     if (normalizedQuestion && normalizedSeen.has(normalizedQuestion)) {
-      parsed.question = `What is the most important detail about ${parsed.targetField || remainingTargets[0] || "your symptoms"}?`;
+      parsed.question = this._fallbackQuestion(parsed.targetField || remainingTargets[0], language);
     }
 
     if (!parsed.targetField && remainingTargets[0]) {
@@ -217,7 +258,7 @@ class GeminiProvider {
             },
           },
         ],
-        config: this._getJsonConfig(180),
+        config: this._getTextConfig(180),
       },
       180,
     );

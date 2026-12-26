@@ -12,9 +12,12 @@ const VoiceInput = ({ transcript, onTranscriptChange, isProcessing, language = '
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       mediaRecorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
@@ -48,6 +51,8 @@ const VoiceInput = ({ transcript, onTranscriptChange, isProcessing, language = '
       };
 
       mediaRecorder.onstop = async () => {
+        if (!isMountedRef.current) return;
+
         try {
           setIsTranscribing(true);
           setStatusMessage(isHindi ? 'AI आवाज़ का विश्लेषण कर रहा है...' : 'AI analyzing voice...');
@@ -60,9 +65,7 @@ const VoiceInput = ({ transcript, onTranscriptChange, isProcessing, language = '
           const extension = audioBlob.type.includes('mp4') ? 'mp4' : 'webm';
           formData.append('audio', audioBlob, `recording.${extension}`);
 
-          const res = await api.post('/ai/transcribe', formData, {
-            headers: { 'Content-Type': undefined }
-          });
+          const res = await api.post('/ai/transcribe', formData);
 
           if (!res.data.success || !res.data.data?.transcript) {
             throw new Error(res.data.message || 'Transcription returned no text.');

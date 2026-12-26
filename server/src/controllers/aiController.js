@@ -63,10 +63,22 @@ exports.nextQuestion = async (req, res, next) => {
     const filteredMissing = (completeness.missingFields || []).filter(
       (field) => !askedTargets.has(field),
     );
-    const priorityMissing =
-      filteredMissing.length > 0
-        ? filteredMissing.slice(0, 3)
-        : (completeness.missingFields || []).slice(0, 3);
+    const diagnosticMissing = completenessEngine
+      .getDiagnosticMissing(currentHistory || {}, completeness.missingFields.length)
+      .filter((field) => !askedTargets.has(field));
+    if (diagnosticMissing.length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          done: true,
+          completenessScore: completeness.score,
+          missingFields: completeness.missingLabels.slice(0, 5),
+          criticalMissing: completeness.criticalMissing,
+          askedQuestions: resolvedAskedQuestions,
+        },
+      });
+    }
+    const priorityMissing = diagnosticMissing.slice(0, 3);
 
     const nextQ = await aiProvider.generateNextQuestion(
       currentHistory,
@@ -155,7 +167,10 @@ exports.transcribeAudio = async (req, res, next) => {
         .status(400)
         .json({ success: false, message: "No audio file uploaded" });
     }
-    if (!req.file.mimetype.startsWith("audio/")) {
+    if (
+      !req.file.mimetype.startsWith("audio/") &&
+      req.file.mimetype !== "application/octet-stream"
+    ) {
       return res
         .status(415)
         .json({ success: false, message: "Only audio files are supported" });

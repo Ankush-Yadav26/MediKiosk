@@ -1,45 +1,42 @@
-const MockProvider = require("./MockProvider");
-const GeminiProvider = require("./GeminiProvider");
+const GroqProvider = require("./GroqProvider");
 
 class AIProvider {
   constructor() {
-    const key = (
-      process.env.GOOGLE_API_KEY ||
-      process.env.GEMINI_API_KEY ||
-      ""
-    ).trim();
-    const useGemini = Boolean(key) && key !== "your_gemini_api_key_here";
-
-    this.provider = useGemini ? new GeminiProvider() : new MockProvider();
-    this.fallbackProvider = new MockProvider();
-    if (!useGemini) {
-      console.log("Using MockProvider for AI features (no API key found).");
-    } else {
-      console.log(
-        "Using GeminiProvider for AI features (free-tier-first strategy enabled).",
-      );
+    const groqKey = (process.env.GROQ_API_KEY || "").trim();
+    if (!groqKey || groqKey === "your_groq_api_key_here") {
+      throw new Error("A valid GROQ_API_KEY is required for AI features.");
     }
+    this.provider = new GroqProvider();
+    console.log("Using Groq for AI features.");
   }
 
   async extractHistory(transcript, currentHistory) {
-    return this._runWithFallback("extractHistory", transcript, currentHistory);
+    return this._run("extractHistory", transcript, currentHistory);
   }
 
-  async generateNextQuestion(currentHistory, language, missingFields) {
-    return this._runWithFallback(
+  async generateNextQuestion(
+    currentHistory,
+    language,
+    missingFields,
+    askedQuestions,
+    lastQuestion,
+  ) {
+    return this._run(
       "generateNextQuestion",
       currentHistory,
       language,
       missingFields,
+      askedQuestions,
+      lastQuestion,
     );
   }
 
   async extractDocument(textOrFile) {
-    return this._runWithFallback("extractDocument", textOrFile);
+    return this._run("extractDocument", textOrFile);
   }
 
   async generateSummary(history, documents, redFlags, language) {
-    return this._runWithFallback(
+    return this._run(
       "generateSummary",
       history,
       documents,
@@ -49,19 +46,11 @@ class AIProvider {
   }
 
   async transcribeAudio(audioBuffer, mimeType) {
-    return this._runWithFallback("transcribeAudio", audioBuffer, mimeType);
+    return this._run("transcribeAudio", audioBuffer, mimeType);
   }
 
-  async _runWithFallback(method, ...args) {
-    try {
-      return await this.provider[method](...args);
-    } catch (error) {
-      if (this.provider instanceof MockProvider) throw error;
-      console.warn(
-        `Gemini ${method} failed; using MockProvider fallback: ${error.message}`,
-      );
-      return this.fallbackProvider[method](...args);
-    }
+  async _run(method, ...args) {
+    return this.provider[method](...args);
   }
 }
 

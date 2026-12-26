@@ -121,4 +121,20 @@ const getPriorityMissing = (history = {}, topN = 3) => {
   return missingLabels.slice(0, topN);
 };
 
-module.exports = { calculate, getPriorityMissing, CLINICAL_FIELDS, TOTAL_WEIGHT };
+const getDiagnosticMissing = (history = {}, topN = 3) => {
+  const { missingFields } = calculate(history);
+  const complaint = String(history.chiefComplaint || '').toLowerCase();
+  const priority = ['duration', 'severity', 'onset'];
+
+  if (/(chest|heart|सीने|दिल)/i.test(complaint)) {
+    priority.push('location', 'character', 'associatedSymptoms');
+  } else if (/(cough|खांसी)/i.test(complaint)) {
+    priority.push('character', 'associatedSymptoms', 'location');
+  } else {
+    priority.push('location', 'associatedSymptoms', 'character');
+  }
+
+  return priority.filter((field) => missingFields.includes(field)).slice(0, topN);
+};
+
+module.exports = { calculate, getPriorityMissing, getDiagnosticMissing, CLINICAL_FIELDS, TOTAL_WEIGHT };

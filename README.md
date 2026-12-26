@@ -16,7 +16,7 @@ MediKiosk is an AI-assisted pre-consultation kiosk. Patients create a MediKiosk 
 - AI-generated adaptive history questions and clinical summary
 - Medical report upload with image/PDF extraction support
 - Doctor dashboard with patient details and summary review
-- Gemini model fallback to MockProvider when quota or API errors occur
+- Groq-powered adaptive questions, summaries, and voice transcription
 
 ## Project Structure
 
@@ -30,7 +30,7 @@ images/   Project image assets
 
 - Node.js 18 or newer
 - MongoDB, local or MongoDB Atlas
-- Optional Gemini API key
+- Groq API key for adaptive questions, summaries, and transcription
 - Optional LiveKit credentials for LiveKit features
 
 ## Installation
@@ -56,11 +56,12 @@ Copy `.env.example` to `.env` in the project root and update the values:
 ```env
 PORT=5000
 MONGODB_URI=mongodb://localhost:27017/medikiosk
-GEMINI_API_KEY=your_gemini_api_key_here
+GROQ_API_KEY=your_groq_api_key_here
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_DOCUMENT_MODEL=qwen/qwen3.8-27b
+GROQ_TRANSCRIPTION_MODEL=whisper-large-v3-turbo
 CLIENT_URL=http://localhost:5173
 ```
-
-The server also accepts `GOOGLE_API_KEY` as an alternative to `GEMINI_API_KEY`.
 
 Never commit `.env` or expose API keys, database credentials, or LiveKit secrets in source control. Rotate any credentials that have been exposed.
 
@@ -116,28 +117,29 @@ The backend exposes these route groups under `/api`:
 
 ## AI Behavior
 
-When a valid Gemini key is configured, the server tries these models in order:
+The server uses Groq for all AI requests. Set a valid `GROQ_API_KEY` in the root `.env` file before starting the server. Groq errors are returned to the client instead of being hidden by a sample/mock response.
+
+Groq uses its OpenAI-compatible API for text/image input and Whisper audio transcription. The `openai` Node package is used only as an API-compatible client; requests go to Groq. The default models are:
 
 ```text
-gemini-3.5-flash
-gemini-flash-latest
-gemini-3.6-flash
+openai/gpt-oss-120b for text generation
+qwen/qwen3.8-27b for uploaded image extraction
+whisper-large-v3-turbo for audio transcription
 ```
 
-If Gemini is unavailable or its quota is exhausted, the server falls back to `MockProvider` so the consultation demo can continue. MockProvider output is sample data and must not be treated as clinical advice.
 
 ## Validation Commands
 
 ```powershell
 npm run build --prefix client
-npm run lint --prefix client
 node --check server/src/app.js
 ```
 
-## Current Prototype Limitations
+## Security and Prototype Limitations
 
-- Login state is held in the frontend consultation context and is not yet backed by a persistent token/session.
-- Patient and doctor routes do not yet include production authentication or authorization middleware.
-- Report OCR depends on the configured AI provider; MockProvider returns sample extraction data.
-- The application should receive security, privacy, consent, and clinical review before real patient use.
+- This prototype is not ready for production or real patient data.
+- Patient authentication is incomplete: `/api/history`, `/api/documents`, `/api/consent`, and `/api/ai` do not enforce patient authentication or resource ownership. Doctor routes require a token, but this is not a complete production authorization system.
+- Files in `server/uploads/` are served through the unauthenticated `/uploads` path. `.gitignore` excludes this directory from new commits, but does not secure files served by the running server or remove files from existing clones.
+- The server has development fallback values for `JWT_SECRET` and doctor credentials. Set strong, unique environment values and remove insecure defaults before deployment.
+- Complete security, privacy, consent, and clinical reviews before any real patient use.
 # MediKiosk

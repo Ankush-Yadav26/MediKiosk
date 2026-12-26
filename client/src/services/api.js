@@ -15,6 +15,11 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const url = config.url || '';
   const isDoctorRoute = url.startsWith('/doctor') || url.startsWith('/auth/doctor');
+
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
+
   const token = isDoctorRoute
     ? localStorage.getItem('mk_doctor_token')
     : localStorage.getItem('mk_token');

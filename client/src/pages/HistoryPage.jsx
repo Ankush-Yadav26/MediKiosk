@@ -114,6 +114,10 @@ const HistoryPage = () => {
         language,
         askedQuestions,
       });
+      if (qRes.data.data.done) {
+        navigate("/documents");
+        return;
+      }
       setQuestionData(qRes.data.data);
 
       setCompleteness({
@@ -137,6 +141,8 @@ const HistoryPage = () => {
     if (
       !finalAnswer.toString().trim() &&
       questionData?.type !== "options" &&
+      questionData?.type !== "multi_options" &&
+      questionData?.type !== "multi_select" &&
       questionData?.type !== "scale"
     )
       return;
@@ -145,6 +151,7 @@ const HistoryPage = () => {
     try {
       const historyRes = await api.get(`/history/${session._id}`);
       const currentHistory = historyRes.data.data.clinicalHistory;
+      const askedQuestions = historyRes.data.data.askedQuestions || [];
 
       const transcriptContext = `Question: ${questionData?.question}\nAnswer: ${finalAnswer}`;
 
@@ -164,7 +171,7 @@ const HistoryPage = () => {
       const { _completeness, ...historyToSave } = updatedHistory;
 
       const nextAskedQuestions = [
-        ...(session?.askedQuestions || []),
+        ...askedQuestions,
         {
           question: questionData?.question || "",
           targetField: questionData?.targetField || "",
@@ -402,7 +409,8 @@ const HistoryPage = () => {
               )}
 
             {/* ── Mode 2: Multi-Select Chips ── */}
-            {questionData?.type === "multi_select" &&
+            {(questionData?.type === "multi_options" ||
+              questionData?.type === "multi_select") &&
               questionData?.options?.length > 0 && (
                 <div className="space-y-4 pt-2">
                   <div className="grid sm:grid-cols-2 gap-2.5">
@@ -536,6 +544,7 @@ const HistoryPage = () => {
             {(questionData?.type === "text" ||
               questionData?.type === "voice" ||
               (questionData?.type !== "options" &&
+                questionData?.type !== "multi_options" &&
                 questionData?.type !== "multi_select" &&
                 questionData?.type !== "scale")) && (
               <div className="space-y-4 pt-2">

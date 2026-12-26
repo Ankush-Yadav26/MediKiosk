@@ -3,10 +3,7 @@ const router = express.Router();
 const multer = require('multer');
 const upload = multer({
 	storage: multer.memoryStorage(),
-	limits: { fileSize: 10 * 1024 * 1024 },
-	fileFilter: (req, file, callback) => {
-		callback(null, file.mimetype.startsWith('audio/'));
-	}
+	limits: { fileSize: 10 * 1024 * 1024 }
 });
 const { extractHistory, nextQuestion, generateSummary, transcribeAudio } = require('../controllers/aiController');
 
